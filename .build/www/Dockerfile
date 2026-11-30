@@ -44,7 +44,7 @@ RUN apk add --no-cache git && \
 # STAGE 2: Minimal Hardened Runtime
 # Purpose: Lightweight PHP runtime
 # ==============================================================================
-FROM php:8.5-cli-alpine AS build-stage-final
+FROM php:8.6-cli-alpine AS build-stage-final
 
 # Copy web files from Stage 1 into the document root.
 # COPY defaults to root ownership. The non-root web process can read the
