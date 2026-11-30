@@ -1,0 +1,128 @@
+name: Merge Dependabot Action updates
+
+on:
+  pull_request_target:
+    branches: [main, development]
+    types: [opened, reopened, synchronize]
+
+permissions:
+  contents: write
+  pull-requests: read
+
+jobs:
+  merge:
+    if: github.event.pull_request.user.login == 'dependabot[bot]' && !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      PR_HEAD: ${{ github.event.pull_request.head.sha }}
+      PR_BASE: ${{ github.event.pull_request.base.ref }}
+    steps:
+      - name: Verify the diff and merge
+        shell: python
+        run: |
+          import json
+          import os
+          import re
+          import subprocess
+
+          path = f"repos/{os.environ['GH_REPO']}/pulls/{os.environ['PR_NUMBER']}"
+          head = os.environ["PR_HEAD"]
+          base = os.environ["PR_BASE"]
+
+          def api(*args):
+              return json.loads(
+                  subprocess.check_output(["gh", "api", *args], text=True)
+              )
+
+          version = r"(?:[vV]?\d+(?:\.\d+)*|[0-9a-fA-F]{40})"
+          action = re.compile(
+              rf"([ \t]*(?:-[ \t]*)?uses:[ \t]*)(['\"]?)"
+              rf"([\w.-]+/[\w.-]+(?:/[\w.-]+)*)@({version})\2"
+              rf"(?:([ \t]+#[ \t]*)({version}))?([ \t]*)"
+          )
+
+          def version_only(old, new):
+              before = action.fullmatch(old)
+              after = action.fullmatch(new)
+              if before is None or after is None:
+                  return False
+              return before[4] != after[4] and all(
+                  before[i] == after[i] for i in (1, 2, 3, 5, 7)
+              )
+
+          def action_update(file):
+              if file["status"] != "modified" or not re.fullmatch(
+                  r"\.github/workflows/[^/]+\.ya?ml", file["filename"]
+              ):
+                  return False
+
+              patch = file.get("patch")
+              if not patch:
+                  return False
+
+              removed, added = [], []
+              total_removed = total_added = 0
+
+              def valid_block():
+                  return len(removed) == len(added) and all(
+                      version_only(old, new) for old, new in zip(removed, added)
+                  )
+
+              for line in patch.split("\n"):
+                  if line.startswith("-"):
+                      removed.append(line[1:])
+                      total_removed += 1
+                  elif line.startswith("+"):
+                      added.append(line[1:])
+                      total_added += 1
+                  elif line.startswith((" ", "@@ ")):
+                      if not valid_block():
+                          return False
+                      removed.clear()
+                      added.clear()
+                  elif line != "":
+                      return False
+
+              return (
+                  valid_block()
+                  and 0 < total_removed == file["deletions"]
+                  and total_added == file["additions"] == total_removed
+              )
+
+          def matches_event(pr):
+              return (
+                  pr["state"] == "open"
+                  and not pr["draft"]
+                  and pr["user"]["login"] == "dependabot[bot]"
+                  and pr["base"]["ref"] == base
+                  and pr["head"]["sha"] == head
+              )
+
+          pr = api(path)
+          if not matches_event(pr):
+              print("Leaving open: the PR changed after this run was triggered.")
+              raise SystemExit(0)
+
+          pages = api("--paginate", "--slurp", f"{path}/files?per_page=100")
+          files = [file for page in pages for file in page]
+          if (
+              not files
+              or len(files) >= 3000
+              or len(files) != pr["changed_files"]
+              or not all(action_update(file) for file in files)
+          ):
+              print("Leaving open: the diff is not exclusively Action version updates.")
+              raise SystemExit(0)
+
+          current = api(path)
+          if not matches_event(current) or current["base"]["sha"] != pr["base"]["sha"]:
+              print("Leaving open: the PR or target branch changed during verification.")
+              raise SystemExit(0)
+
+          result = api("--method", "PUT", f"{path}/merge", "-f", f"sha={head}")
+          if not result["merged"]:
+              raise SystemExit(result["message"])
+          print(result["message"])
