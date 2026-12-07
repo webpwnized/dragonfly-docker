@@ -37,7 +37,7 @@ jobs:
           persist-credentials: false
 
       - name: Scan Dockerfiles with KICS
-        uses: Checkmarx/kics-github-action@v2.2.1
+        uses: Checkmarx/kics-github-action@v2.2.2
         with:
           # Scan Dockerfiles within the existing build directory.
           path: .build/www
@@ -59,7 +59,7 @@ jobs:
       - name: Scan Docker Compose with KICS
         # Continue after a Dockerfile scan failure if checkout succeeded.
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        uses: Checkmarx/kics-github-action@v2.2.1
+        uses: Checkmarx/kics-github-action@v2.2.2
         with:
           # Scan the tracked Compose file directly.
           path: .build/docker-compose.yaml
