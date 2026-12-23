@@ -24,6 +24,13 @@ updates:
         patterns:
           - "*"
 
+  # Docker base-image updates for development.
+  - package-ecosystem: docker
+    directory: /.build/www
+    target-branch: development
+    schedule:
+      interval: weekly
+      
   # Review base-image updates for the Dockerfile that builds www.
   - package-ecosystem: docker
     directory: /.build/www
